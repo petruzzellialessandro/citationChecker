@@ -1,0 +1,6 @@
+.env
+*.pdf
+*.json
+__pycache__
+Survey
+ACM.org_SIGIR_2026_Conference_pdfs
