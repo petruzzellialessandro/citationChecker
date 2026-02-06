@@ -1,37 +1,33 @@
 #!/bin/bash
 
-# process_folder.sh: Runs citation_checker.py on all PDFs in a directory.
+# Usage: ./process_folder.sh <directory_path>
 
-if [ "$#" -ne 1 ]; then
+if [ -z "$1" ]; then
     echo "Usage: $0 <directory_path>"
     exit 1
 fi
 
-DIR_PATH=$1
+TARGET_DIR="$1"
 
-if [ ! -d "$DIR_PATH" ]; then
-    echo "Error: $DIR_PATH is not a directory."
+if [ ! -d "$TARGET_DIR" ]; then
+    echo "Error: Directory $TARGET_DIR does not exist."
     exit 1
 fi
 
-# Find the python executable in the .env virtual environment
-PYTHON_BIN="./.env/bin/python"
+# Find all PDFs in the directory (non-recursive for safety, or use find for recursive)
+PDFS=$(ls "$TARGET_DIR"/*.pdf 2>/dev/null)
 
-if [ ! -f "$PYTHON_BIN" ]; then
-    echo "Warning: .env virtual environment not found. Using system python."
-    PYTHON_BIN="python3"
+if [ -z "$PDFS" ]; then
+    echo "No PDF files found in $TARGET_DIR."
+    exit 0
 fi
 
-echo "[*] Processing all PDFs in $DIR_PATH..."
+echo "[*] Processing all PDFs in $TARGET_DIR..."
 
-# Loop through all .pdf files in the directory
-# Using a glob to avoid issues with spaces in filenames
-shopt -s nullglob
-for pdf in "$DIR_PATH"/*.pdf; do
+for pdf in $PDFS; do
     echo "--------------------------------------------------"
-    echo "[*] Found: $pdf"
-    $PYTHON_BIN citation_checker.py "$pdf"
+    ./.env/bin/python citation_checker.py "$pdf"
 done
 
 echo "--------------------------------------------------"
-echo "[*] All files processed."
+echo "[*] Done. Check each PDF directory for _verified_citations.json files."

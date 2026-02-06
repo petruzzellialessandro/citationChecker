@@ -8,10 +8,15 @@ from matcher import PaperMatcher
 
 def main():
     if len(sys.argv) < 2:
-        print("Usage: python citation_checker.py <pdf_path>")
+        print("Usage: python citation_checker.py <pdf_path> [--limit <n>]")
         sys.exit(1)
         
     pdf_path = sys.argv[1]
+    limit = None
+    if "--limit" in sys.argv:
+        idx = sys.argv.index("--limit")
+        if len(sys.argv) > idx + 1:
+            limit = int(sys.argv[idx+1])
     
     extractor = CitationExtractor()
     parser = CitationParser()
@@ -29,6 +34,8 @@ def main():
     
     # 2. Split into individual citations
     citation_strings = extractor.split_citations(raw_refs)
+    if limit:
+        citation_strings = citation_strings[:limit]
     print(f"[*] Found {len(citation_strings)} citation entries.")
     
 

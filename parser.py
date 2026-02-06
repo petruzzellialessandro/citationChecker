@@ -6,25 +6,45 @@ class CitationParser:
     def __init__(self):
         # Regex to find 4-digit years, possibly with a letter (e.g., 2024a)
         self.year_pattern = re.compile(r"\b(?:19|20)\d{2}[a-z]?\b")
+        self.doi_pattern = re.compile(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+")
+        self.url_pattern = re.compile(r"https?://[^\s]+")
 
-
-
+    def clean_citation_str(self, citation_str):
+        """Cleans noise from the citation string before parsing."""
+        # Replace multiple spaces/newlines
+        text = " ".join(citation_str.split())
+        # Remove some common noise found in tables
+        text = re.sub(r"\b(C9 Scite|PubSources|JA|CP|BC|PP|SLR|Denotes the scope)\b", "", text)
+        return text.strip()
 
     def parse(self, citation_str):
         """Parses a single citation string into a dictionary of metadata."""
-        # Clean up the string: join lines, remove extra whitespace
-        text = " ".join(citation_str.split())
+        text = self.clean_citation_str(citation_str)
         
-        # 1. Handle Leading Tag (e.g., [1], [Achiam et al., 2023], or 1.)
-        tag_match = re.match(r"^(\[\s*[^\]]+\s*\]|\d+[\.\)])\s*(.*)", text)
+        # 1. Extract DOI/URL first if present
+        doi_match = self.doi_pattern.search(text)
+        doi = doi_match.group(0) if doi_match else ""
+        
+        url_match = self.url_pattern.search(text)
+        url_val = url_match.group(0) if url_match else ""
+
+        # Remove DOI/URL fragments from main body to avoid confusing the title/author logic
+        clean_content = text
+        if url_val:
+             clean_content = clean_content.replace(url_val, "")
+        if doi:
+             clean_content = clean_content.replace(doi, "")
+
+        # 2. Handle Leading Tag (e.g., [1], [Achiam et al., 2023], or 1.)
+        tag_match = re.match(r"^(\[\s*[^\]]+\s*\]|\d+[\.\)])\s*(.*)", clean_content)
         if tag_match:
             tag = tag_match.group(1).strip()
             content = tag_match.group(2).strip()
         else:
             tag = ""
-            content = text
+            content = clean_content
 
-        # 2. Extract Year
+        # 3. Extract Year
         years = self.year_pattern.findall(content)
         if tag:
             years_in_tag = self.year_pattern.findall(tag)
@@ -32,8 +52,8 @@ class CitationParser:
                 years = years_in_tag + years
         year = years[0] if years else ""
 
-        # 3. Extract Authors and Title
-        # Strategy: Split by period, but join segments that look like initials or parts of names
+        # 4. Extract Authors and Title
+        # split by common separators, but protect initials
         raw_segments = [s.strip() for s in content.split(".") if s.strip()]
         
         authors_segments = []
@@ -41,17 +61,14 @@ class CitationParser:
         
         in_authors = True
         for i, s in enumerate(raw_segments):
-            # If we are in the author section, check if this segment looks like names
             if in_authors:
                 # Indicators of an author segment:
-                # - Contains a semicolon
-                # - Is very short (initial)
-                # - Contains "et al"
+                # - Contains a semicolon or ampersand
                 # - Matches Name, I. pattern
-                is_name = (";" in s or "," in s or len(s) <= 3 or "et al" in s.lower() or 
-                           re.search(r"^[A-Z]\.?$", s) or re.search(r"^[A-Z][A-Za-z\-]+,\s*[A-Z]$", s))
+                is_name = (";" in s or "&" in s or "," in s or len(s) <= 3 or "et al" in s.lower() or 
+                           re.search(r"^[A-Z]\.?$", s) or re.search(r"^[A-Z][A-Za-z\-']+,?\s*[A-Z]$", s))
                 
-                if is_name or i == 0: # Always include the first segment as part of authors
+                if is_name or i == 0:
                     authors_segments.append(s)
                 else:
                     in_authors = False
@@ -62,34 +79,20 @@ class CitationParser:
         authors = ". ".join(authors_segments)
         title = "Unknown Title"
         
-        # The title is the first long segment in the remaining ones
         for s in remaining_segments:
-            # Skip page numbers/years
-            if re.fullmatch(r"[\d\–\-]+", s) or self.year_pattern.fullmatch(s):
+            # Skip page numbers/years/standalone digits
+            if re.fullmatch(r"[\d\–\-,]+", s) or self.year_pattern.fullmatch(s):
                 continue
-            # Skip short venue fragments
             if len(s) < 10:
                 continue
-            # Probable title
             title = s
             break
             
-        # Refine title: if it starts with "In ", and there's another segment, 
-        # the previous one might have been the title combined with authors.
-        if title.startswith("In ") and len(authors_segments) > 0:
-            # Maybe the last author segment actually contained the title?
-            last_author = authors_segments[-1]
-            if " " in last_author and len(last_author) > 15:
-                # Split last author segment if it has a period? No, they were split by period.
-                # This depends on the style. If it's "Author. Title", the title is in raw_segments[1].
-                pass
-
-        # Final check: if title is still unknown, just take the first remaining segment
         if title == "Unknown Title" and remaining_segments:
             title = remaining_segments[0]
 
-        # Check for ArXiv/DOI
-        arxiv_match = re.search(r"arXiv:\d{4}\.\d{4,5}", content, re.IGNORECASE)
+        # Check for ArXiv ID
+        arxiv_match = re.search(r"arXiv:\d{4}\.\d{4,5}", text, re.IGNORECASE)
         arxiv_id = arxiv_match.group(0) if arxiv_match else ""
 
         return {
@@ -97,30 +100,18 @@ class CitationParser:
             "authors": authors,
             "title": title,
             "year": year,
-            "arxiv": arxiv_id
-        }
-
-        # Check for ArXiv/DOI
-        arxiv_match = re.search(r"arXiv:\d{4}\.\d{4,5}", content, re.IGNORECASE)
-        arxiv_id = arxiv_match.group(0) if arxiv_match else ""
-
-        return {
-            "tag": tag,
-            "authors": authors,
-            "title": title,
-            "year": year,
-            "arxiv": arxiv_id
+            "arxiv": arxiv_id,
+            "doi": doi
         }
 
 if __name__ == "__main__":
     parser = CitationParser()
     test_cases = [
-        "[Achiam et al., 2023] Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Ale- man, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al. Gpt-4 technical report. arXiv preprint arXiv:2303.08774, 2023.",
-        "[3] Yue Chen, Susen Yang, Tong Zhang, Chao Wang, Mingyue Cheng, Chenyi Lei, and Han Li. 2025. Lasso: Large Language Model-based User Simulator for Cross-Domain Recommendation. In Proceedings of the Nineteenth ACM Conference on Recommender Systems. 207–216."
+        "75. https://doi.org/10.1186/s12874-025-02528-y Boell, S. K., & Cecez-Kecmanovic, D. (2014). A hermeneutic approach for conducting literature reviews and literature searches. Communications of the Association for Information Systems, 34(1), 2014.",
+        "Chen, Y., Yu, J., Yang, S., & Wei, J. (2018). Consumer’s intention to use self-service parcel delivery service in online retailing: An empirical study. Internet Research, 28(2), 500–519. http://doi.org/10.1108/IntR-11-2016-0334"
     ]
     for i, tc in enumerate(test_cases):
         print(f"--- Case {i+1} ---")
         res = parser.parse(tc)
         for k, v in res.items():
-            if k != "raw":
-                print(f"  {k}: {v}")
+            print(f"  {k}: {v}")
