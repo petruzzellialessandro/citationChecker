@@ -24,19 +24,19 @@ class CitationExtractor:
         """Locates the references section and returns all text from that point onwards."""
         doc = fitz.open(pdf_path)
         num_pages = len(doc)
-        
+
         found_refs = False
         all_text = ""
-        
+
         # Search window: For manuscripts and long surveys, the bibliography can be deep.
         search_window = min(num_pages, 85) if num_pages > 30 else 10
         start_search = max(0, num_pages - search_window)
-        
+
         for pno in range(start_search, num_pages):
             page = doc.load_page(pno)
             text = page.get_text()
             text = self.clean_text(text)
-            
+
             if not found_refs:
                 for keyword in self.ref_keywords:
                     match = re.search(fr"(?i)\n\s*{keyword}\s*\n|\b{keyword}\b", text)
@@ -46,13 +46,18 @@ class CitationExtractor:
                         break
             else:
                 all_text += text
-        
+
         doc.close()
+
+        # Clean up manuscript artifacts like "In review", "Manuscript", etc. at the start
+        # These are often page headers that get included with the first reference
+        all_text = re.sub(r"^(In review|Manuscript|Author|Submitted|Preprint)[^\n]*\n\s*", "", all_text, flags=re.IGNORECASE)
+
         return all_text
 
     def split_citations(self, text):
         """Splits the raw text into individual citation strings using various heuristics."""
-        
+
         # 1. Numbered Bracket Pattern: [1], [2]
         if re.search(r"(?m)^\[\d{1,4}\]", text):
             citations = re.split(r"(?m)^(\[\d{1,4}\])", text)
@@ -60,7 +65,7 @@ class CitationExtractor:
             for i in range(1, len(citations), 2):
                 combined.append(citations[i] + citations[i+1])
             return [c.strip() for c in combined if len(c.strip()) > 10]
-            
+
         # 2. Author-Year Tags: [Author et al., 2024]
         author_year_pattern = r"(?m)^(\[[^\]]+, \d{4}[a-z]?\])"
         if re.search(author_year_pattern, text):
@@ -80,20 +85,58 @@ class CitationExtractor:
                 combined.append(citations[0])
             for i in range(1, len(citations), 2):
                 combined.append(citations[i] + citations[i+1])
-                
+
             # If the split worked well, return
             if len(combined) > 5:
                 return [c.strip() for c in combined if len(c.strip()) > 20]
 
-        # 4. Simple Numbered with Context: 1. \n https or 1. Author
-        numbered_pattern = r"(?m)^(\d{1,5}\.\s*(?:\n|[A-Z]|http))"
+        # 4. Simple Numbered with Context: 1. ... 2. or 1. ...
+        # This handles numbered citations that may not be at line start
+        numbered_pattern = r"(?m)^(\d{1,5}\.\s+)"
         if re.search(numbered_pattern, text):
             citations = re.split(numbered_pattern, text)
             combined = []
             for i in range(1, len(citations), 2):
-                combined.append(citations[i] + citations[i+1])
+                if i+1 < len(citations):
+                    combined.append(citations[i] + citations[i+1])
             if len(combined) > 5:
-                return [c.strip() for c in combined if len(c.strip()) > 15]
+                filtered = []
+                for c in combined:
+                    # Filter out figure captions and non-citations
+                    c_stripped = c.strip()
+                    if not re.search(r"(?i)(^|\n)\s*figure\s+\d+|^JPEG|^image\s*\d", c_stripped):
+                        if len(c_stripped) > 15:
+                            filtered.append(c_stripped)
+                if len(filtered) > 2:
+                    return filtered
+
+        # 4b. Also try splitting inline numbered pattern (e.g., "text 8. Author...")
+        # This catches numbers not at line start
+        if re.search(r"\s\d{1,5}\.\s+[A-Z][a-zA-Z]", text):
+            # Try splitting on numbers followed by capitalized text
+            inline_pattern = r"(\s+)(\d{1,5}\.\s+)(?=[A-Z])"
+            parts = re.split(inline_pattern, text)
+            citations = []
+            i = 0
+            while i < len(parts):
+                if i+2 < len(parts) and re.match(r"\d+\.", parts[i+1]):
+                    # Found a number pattern
+                    citation_text = parts[i+1] + (parts[i+2] if i+2 < len(parts) else "")
+                    i += 3
+                    # Continue collecting until next number
+                    while i < len(parts):
+                        if re.match(r"\s+\d+\.", parts[i]):
+                            break
+                        citation_text += parts[i]
+                        i += 1
+                    c_stripped = citation_text.strip()
+                    if len(c_stripped) > 15 and not re.search(r"(?i)^(figure|image|jpeg)", c_stripped):
+                        citations.append(c_stripped)
+                else:
+                    i += 1
+
+            if len(citations) > 5:
+                return citations
 
         # 5. Fallback: Table row markers or specific keywords
         # Split by "Scite" or "PubSources" if they look like record ends
@@ -107,7 +150,7 @@ class CitationExtractor:
             blocks = [c.strip() for c in text.split("\n\n") if len(c.strip()) > 30]
             if len(blocks) > 3:
                 return blocks
-            
+
         return [text]
 
 if __name__ == "__main__":

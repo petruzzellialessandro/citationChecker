@@ -15,6 +15,10 @@ class CitationParser:
         text = " ".join(citation_str.split())
         # Remove some common noise found in tables
         text = re.sub(r"\b(C9 Scite|PubSources|JA|CP|BC|PP|SLR|Denotes the scope)\b", "", text)
+        # Remove manuscript/submission artifacts
+        text = re.sub(r"^\s*(In review|Manuscript|Author|Submitted|Preprint)[:\s]*", "", text, flags=re.IGNORECASE)
+        # Remove obvious non-citations like "Figure X:"
+        text = re.sub(r"(?i)^figure\s+\d+[:\s]|^image\s+\d+[:\s]|^JPEG\s+|^(Page \d+)", "", text)
         return text.strip()
 
     def parse(self, citation_str):
@@ -53,21 +57,25 @@ class CitationParser:
         year = years[0] if years else ""
 
         # 4. Extract Authors and Title
+        # Remove embedded citation numbers first (e.g., "8. Author" -> "Author")
+        clean_content = re.sub(r"^\s*\d{1,5}\.\s+", "", content)
+        clean_content = re.sub(r"\s+\d{1,5}\.\s+", " ", clean_content)
+
         # split by common separators, but protect initials
-        raw_segments = [s.strip() for s in content.split(".") if s.strip()]
-        
+        raw_segments = [s.strip() for s in clean_content.split(".") if s.strip()]
+
         authors_segments = []
         remaining_segments = []
-        
+
         in_authors = True
         for i, s in enumerate(raw_segments):
             if in_authors:
                 # Indicators of an author segment:
                 # - Contains a semicolon or ampersand
                 # - Matches Name, I. pattern
-                is_name = (";" in s or "&" in s or "," in s or len(s) <= 3 or "et al" in s.lower() or 
+                is_name = (";" in s or "&" in s or "," in s or len(s) <= 3 or "et al" in s.lower() or
                            re.search(r"^[A-Z]\.?$", s) or re.search(r"^[A-Z][A-Za-z\-']+,?\s*[A-Z]$", s))
-                
+
                 if is_name or i == 0:
                     authors_segments.append(s)
                 else:
@@ -75,10 +83,10 @@ class CitationParser:
                     remaining_segments.append(s)
             else:
                 remaining_segments.append(s)
-        
+
         authors = ". ".join(authors_segments)
         title = "Unknown Title"
-        
+
         for s in remaining_segments:
             # Skip page numbers/years/standalone digits
             if re.fullmatch(r"[\d\–\-,]+", s) or self.year_pattern.fullmatch(s):
@@ -87,7 +95,7 @@ class CitationParser:
                 continue
             title = s
             break
-            
+
         if title == "Unknown Title" and remaining_segments:
             title = remaining_segments[0]
 
