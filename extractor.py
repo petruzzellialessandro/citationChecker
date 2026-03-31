@@ -99,15 +99,25 @@ class CitationExtractor:
             for i in range(1, len(citations), 2):
                 if i+1 < len(citations):
                     combined.append(citations[i] + citations[i+1])
-            if len(combined) > 5:
+            # Accept if we got at least 2 citations, or if it looks like we split well
+            if len(combined) >= 2:
                 filtered = []
                 for c in combined:
-                    # Filter out figure captions and non-citations
                     c_stripped = c.strip()
-                    if not re.search(r"(?i)(^|\n)\s*figure\s+\d+|^JPEG|^image\s*\d", c_stripped):
+
+                    # Remove figure captions that appear at the end
+                    # (they might be appended to the previous citation)
+                    c_stripped = re.sub(r"[\n\s]+Figure\s+\d+.*$", "", c_stripped, flags=re.IGNORECASE | re.DOTALL)
+                    c_stripped = re.sub(r"[\n\s]+JPEG.*$", "", c_stripped, flags=re.IGNORECASE | re.DOTALL)
+                    c_stripped = re.sub(r"[\n\s]+Image\s+\d+.*$", "", c_stripped, flags=re.IGNORECASE | re.DOTALL)
+                    c_stripped = c_stripped.strip()
+
+                    # Skip if it's entirely a figure/image caption
+                    if not re.search(r"(?i)^(figure|image|jpeg)", c_stripped):
                         if len(c_stripped) > 15:
                             filtered.append(c_stripped)
-                if len(filtered) > 2:
+                # Return if we have meaningful citations
+                if len(filtered) >= 2 or (len(filtered) == 1 and len(text) < 500):
                     return filtered
 
         # 4b. Also try splitting inline numbered pattern (e.g., "text 8. Author...")
