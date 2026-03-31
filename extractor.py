@@ -90,7 +90,38 @@ class CitationExtractor:
             if len(combined) > 5:
                 return [c.strip() for c in combined if len(c.strip()) > 20]
 
-        # 4. Simple Numbered with Context: 1. ... 2. or 1. ...
+        # 4a. Numbered pattern with space before period: "1 ." (common in PDFs with embedded line numbers)
+        # Matches: "number space period" which is the format when PDFs embed line/page numbers
+        numbered_pattern_space = r"(?m)^(\d{1,5}\s+\.)\s*"
+        if re.search(numbered_pattern_space, text):
+            citations = re.split(numbered_pattern_space, text)
+            combined = []
+            for i in range(1, len(citations), 2):
+                if i+1 < len(citations):
+                    combined.append(citations[i] + citations[i+1])
+
+            # Check if we have a meaningful number of citations
+            if len(combined) >= 2:  # Accept if at least 2 citations (could be a short doc)
+                filtered = []
+                for c in combined:
+                    c_stripped = c.strip()
+                    # Remove embedded line numbers (typically 3-4 digits on their own line)
+                    c_stripped = re.sub(r"\n\s*\d{3,4}\s*\n", "\n", c_stripped)
+                    c_stripped = re.sub(r"[\n\s]+\d{3,4}\s*$", "", c_stripped)  # Remove trailing line numbers
+                    # Remove figure captions
+                    c_stripped = re.sub(r"[\n\s]+Figure\s+\d+.*$", "", c_stripped, flags=re.IGNORECASE | re.DOTALL)
+                    c_stripped = re.sub(r"[\n\s]+JPEG.*$", "", c_stripped, flags=re.IGNORECASE | re.DOTALL)
+                    c_stripped = c_stripped.strip()
+
+                    if not re.search(r"(?i)^(figure|image|jpeg|Frontiers|In review)", c_stripped):
+                        if len(c_stripped) > 15:
+                            filtered.append(c_stripped)
+
+                # Return if we got meaningful results (at least 2, or all of what we found if in small doc)
+                if len(filtered) >= 2 or (len(filtered) >= 1 and len(text) < 2000):
+                    return filtered
+
+        # 4b. Simple Numbered with Context: 1. ... 2. or 1. ...
         # This handles numbered citations that may not be at line start
         numbered_pattern = r"(?m)^(\d{1,5}\.\s+)"
         if re.search(numbered_pattern, text):
@@ -120,7 +151,7 @@ class CitationExtractor:
                 if len(filtered) >= 2 or (len(filtered) == 1 and len(text) < 500):
                     return filtered
 
-        # 4b. Also try splitting inline numbered pattern (e.g., "text 8. Author...")
+        # 4c. Also try splitting inline numbered pattern (e.g., "text 8. Author...")
         # This catches numbers not at line start
         if re.search(r"\s\d{1,5}\.\s+[A-Z][a-zA-Z]", text):
             # Try splitting on numbers followed by capitalized text

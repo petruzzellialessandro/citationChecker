@@ -19,6 +19,8 @@ class CitationParser:
         text = re.sub(r"^\s*(In review|Manuscript|Author|Submitted|Preprint)[:\s]*", "", text, flags=re.IGNORECASE)
         # Remove obvious non-citations like "Figure X:"
         text = re.sub(r"(?i)^figure\s+\d+[:\s]|^image\s+\d+[:\s]|^JPEG\s+|^(Page \d+)", "", text)
+        # Remove embedded line numbers (e.g., "466", "467" that PDFs add)
+        text = re.sub(r"\s+\d{3,4}\s+", " ", text)
         return text.strip()
 
     def parse(self, citation_str):
@@ -39,8 +41,8 @@ class CitationParser:
         if doi:
              clean_content = clean_content.replace(doi, "")
 
-        # 2. Handle Leading Tag (e.g., [1], [Achiam et al., 2023], or 1.)
-        tag_match = re.match(r"^(\[\s*[^\]]+\s*\]|\d+[\.\)])\s*(.*)", clean_content)
+        # 2. Handle Leading Tag (e.g., [1], [Achiam et al., 2023], 1., or 1 .)
+        tag_match = re.match(r"^(\[\s*[^\]]+\s*\]|\d+\s?\.\s?|\d+[\.\)])\s*(.*)", clean_content)
         if tag_match:
             tag = tag_match.group(1).strip()
             content = tag_match.group(2).strip()
