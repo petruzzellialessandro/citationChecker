@@ -1,7 +1,7 @@
 
 import sys
 import json
-import time
+from pathlib import Path
 from extractor import CitationExtractor
 from parser import CitationParser
 from matcher import PaperMatcher
@@ -12,6 +12,7 @@ def main():
         sys.exit(1)
         
     pdf_path = sys.argv[1]
+    pdf_file = Path(pdf_path)
     limit = None
     if "--limit" in sys.argv:
         idx = sys.argv.index("--limit")
@@ -61,10 +62,11 @@ def main():
             "extracted": parsed,
             "verification": {
                 "status": match_info["status"],
-                "author_check": match_info["author_verification"],
-                "best_scores": match_info["best_scores"]
+                "author_check": match_info.get("author_verification", "N/A"),
+                "best_scores": match_info.get("best_scores", {})
             },
-            "matched_metadata": match_info["match_data"]
+            "matched_metadata": match_info.get("match_data"),
+            "all_matches": match_info.get("all_matches", [])
         }
         
         with print_lock:
@@ -75,7 +77,7 @@ def main():
     # Use a small number of workers to not overwhelm APIs/get 429s too easily
     max_workers = 4 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        executor.map(process_citation, range(total))
+        list(executor.map(process_citation, range(total)))
         
     print(f"\n[*] Matching complete.")
     
@@ -91,7 +93,7 @@ def main():
         print(f"  {k:18}: {v}")
 
     # Save to JSON
-    output_path = pdf_path.replace(".pdf", "_verified_citations.json")
+    output_path = pdf_file.with_name(f"{pdf_file.stem}_verified_citations.json")
     with open(output_path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"\n[*] Detailed report saved to {output_path}")
@@ -99,7 +101,7 @@ def main():
     # Save Manual Check file (only no_match)
     manual_check_results = [res for res in results if res and res["verification"]["status"] == "no_match"]
     if manual_check_results:
-        manual_path = pdf_path.replace(".pdf", "_manual_check.json")
+        manual_path = pdf_file.with_name(f"{pdf_file.stem}_manual_check.json")
         with open(manual_path, "w") as f:
             json.dump(manual_check_results, f, indent=2)
         print(f"[*] Manual review required for {len(manual_check_results)} citations. Saved to {manual_path}")

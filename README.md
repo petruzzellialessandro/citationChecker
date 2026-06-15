@@ -34,4 +34,13 @@ chmod +x process_folder.sh
 1. **Extraction**: Locates the "References" section in the PDF.
 2. **Parsing**: Uses structural heuristics to separate authors, titles, and years.
 3. **Matching**: Concurrently queries academic APIs using fuzzy title matching and author verification.
-4. **Verification**: Scores results and categories them as `match_both`, `match_only`, or `no_match`.
+4. **Verification**: Scores results and categorizes them as `match_both`, `match_only`, or `no_match`.
+
+## Verification
+
+Run the local parser/matcher tests without calling live APIs:
+```bash
+./.env/bin/python -m unittest -v
+```
+
+The matcher prefers DOI and arXiv identifiers when present, uses arXiv title search as a fallback, and normalizes author surnames for more reliable author checks.

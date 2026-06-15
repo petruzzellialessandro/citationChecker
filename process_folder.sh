@@ -14,20 +14,17 @@ if [ ! -d "$TARGET_DIR" ]; then
     exit 1
 fi
 
-# Find all PDFs in the directory (non-recursive for safety, or use find for recursive)
-PDFS=$(ls "$TARGET_DIR"/*.pdf 2>/dev/null)
-
-if [ -z "$PDFS" ]; then
+if ! find "$TARGET_DIR" -maxdepth 1 -type f -name "*.pdf" -print -quit | grep -q .; then
     echo "No PDF files found in $TARGET_DIR."
     exit 0
 fi
 
 echo "[*] Processing all PDFs in $TARGET_DIR..."
 
-for pdf in $PDFS; do
+while IFS= read -r -d '' pdf; do
     echo "--------------------------------------------------"
     ./.env/bin/python citation_checker.py "$pdf"
-done
+done < <(find "$TARGET_DIR" -maxdepth 1 -type f -name "*.pdf" -print0)
 
 echo "--------------------------------------------------"
 echo "[*] Done. Check each PDF directory for _verified_citations.json files."

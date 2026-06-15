@@ -23,5 +23,6 @@ def parse_test(content):
     
     print(f"Segments: {segments}")
     
-cit = "1. Sarwar, B.; Karypis, G.; Konstan, J.; Riedl, J. Item-based collaborative filtering recommendation algorithms. In Proceedings of the 10th International Conference on World Wide Web, Hong Kong, China, 1–5 May 2001; pp. 285–295."
-parse_test(cit)
+if __name__ == "__main__":
+    cit = "1. Sarwar, B.; Karypis, G.; Konstan, J.; Riedl, J. Item-based collaborative filtering recommendation algorithms. In Proceedings of the 10th International Conference on World Wide Web, Hong Kong, China, 1–5 May 2001; pp. 285–295."
+    parse_test(cit)

@@ -6,13 +6,19 @@ class CitationParser:
     def __init__(self):
         # Regex to find 4-digit years, possibly with a letter (e.g., 2024a)
         self.year_pattern = re.compile(r"\b(?:19|20)\d{2}[a-z]?\b")
-        self.doi_pattern = re.compile(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+")
+        self.doi_pattern = re.compile(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+", re.IGNORECASE)
         self.url_pattern = re.compile(r"https?://[^\s]+")
+        self.arxiv_patterns = [
+            re.compile(r"(?:arxiv:\s*|https?://arxiv\.org/(?:abs|pdf)/)?(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE),
+            re.compile(r"(?:arxiv:\s*|https?://arxiv\.org/(?:abs|pdf)/)?([a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?", re.IGNORECASE),
+        ]
 
     def clean_citation_str(self, citation_str):
         """Cleans noise from the citation string before parsing."""
         # Replace multiple spaces/newlines
         text = " ".join(citation_str.split())
+        # Repair common PDF line-break hyphenation after whitespace has been folded.
+        text = re.sub(r"(\w)-\s+(\w)", r"\1\2", text)
         # Remove some common noise found in tables
         text = re.sub(r"\b(C9 Scite|PubSources|JA|CP|BC|PP|SLR|Denotes the scope)\b", "", text)
         # Remove manuscript/submission artifacts
@@ -23,23 +29,38 @@ class CitationParser:
         text = re.sub(r"\s+\d{3,4}\s+", " ", text)
         return text.strip()
 
+    def normalize_doi(self, doi):
+        """Normalizes DOI fragments extracted from noisy citation text."""
+        if not doi:
+            return ""
+        return doi.rstrip(".,;:)])").lower()
+
+    def extract_arxiv_id(self, text):
+        """Extracts new- or old-style arXiv identifiers from citation text or URLs."""
+        for pattern in self.arxiv_patterns:
+            match = pattern.search(text)
+            if match:
+                version = match.group(2) or ""
+                return f"{match.group(1)}{version}"
+        return ""
+
     def parse(self, citation_str):
         """Parses a single citation string into a dictionary of metadata."""
         text = self.clean_citation_str(citation_str)
         
         # 1. Extract DOI/URL first if present
         doi_match = self.doi_pattern.search(text)
-        doi = doi_match.group(0) if doi_match else ""
+        doi = self.normalize_doi(doi_match.group(0)) if doi_match else ""
         
         url_match = self.url_pattern.search(text)
-        url_val = url_match.group(0) if url_match else ""
+        url_val = url_match.group(0).rstrip(".,;:)])") if url_match else ""
 
         # Remove DOI/URL fragments from main body to avoid confusing the title/author logic
         clean_content = text
         if url_val:
              clean_content = clean_content.replace(url_val, "")
         if doi:
-             clean_content = clean_content.replace(doi, "")
+             clean_content = re.sub(re.escape(doi), "", clean_content, flags=re.IGNORECASE)
 
         # 2. Handle Leading Tag (e.g., [1], [Achiam et al., 2023], 1., or 1 .)
         tag_match = re.match(r"^(\[\s*[^\]]+\s*\]|\d+\s?\.\s?|\d+[\.\)])\s*(.*)", clean_content)
@@ -101,9 +122,7 @@ class CitationParser:
         if title == "Unknown Title" and remaining_segments:
             title = remaining_segments[0]
 
-        # Check for ArXiv ID
-        arxiv_match = re.search(r"arXiv:\d{4}\.\d{4,5}", text, re.IGNORECASE)
-        arxiv_id = arxiv_match.group(0) if arxiv_match else ""
+        arxiv_id = self.extract_arxiv_id(text)
 
         return {
             "tag": tag,
@@ -111,7 +130,8 @@ class CitationParser:
             "title": title,
             "year": year,
             "arxiv": arxiv_id,
-            "doi": doi
+            "doi": doi,
+            "url": url_val
         }
 
 if __name__ == "__main__":
